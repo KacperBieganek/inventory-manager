@@ -1,0 +1,207 @@
+# Remanent — FIFO Magazyn Pokémon TCG
+
+System do śledzenia stanów magazynowych, marż i rozliczeń podatkowych dla działalności handlowej kartami kolekcjonerskimi. Używa zasady **FIFO** (First In, First Out) do wyceny sprzedanego towaru.
+
+## Wymagania
+
+- Python 3.13+
+- [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
+
+## Instalacja
+
+```bash
+git clone <repo>
+cd remanent
+uv sync
+```
+
+## Struktura projektu
+
+```
+project_root/
+├── pyproject.toml
+├── uv.lock
+├── README.md
+├── src/
+│   ├── main.py
+│   ├── fifo_engine.py
+│   ├── data_loader.py
+│   ├── processors.py
+│   ├── reporter.py
+│   └── porownanie_podatkowe.py
+├── tests/
+│   ├── __init__.py
+│   └── test_fifo.py
+├── baza/
+│   └── baza_produktow.csv
+├── 2025/
+│   ├── zakupy.csv
+│   ├── sprzedaze.csv
+│   └── podsumowanie/
+│       ├── remanent_fifo_szczegolowy.csv
+│       └── koszty_zakupow.csv
+└── 2026/
+    ├── zakupy.csv          # wymagany
+    ├── sprzedaze.csv       # wymagany
+    ├── produkty_zuzyte.csv # opcjonalny
+    ├── produkty_powstale.csv # opcjonalny
+    ├── marketing.csv       # opcjonalny
+    ├── koszty.csv          # opcjonalny
+    └── doradztwo.csv       # opcjonalny (tylko dla porownanie_podatkowe.py)
+```
+
+## Uruchomienie
+
+```bash
+# Główny silnik FIFO — generuje raporty w 2026/podsumowanie/
+uv run python src/main.py 2026
+
+# Porównanie podatkowe: ryczałt 3% vs liniowy 19%
+uv run python src/porownanie_podatkowe.py 2026
+
+# Testy jednostkowe
+uv run pytest -v
+```
+
+## Pliki wejściowe
+
+### `zakupy.csv` ✅ wymagany
+
+| Kolumna | Format | Przykład |
+|---|---|---|
+| Data zakupu | DD-MM-YYYY | 15-01-2026 |
+| Nazwa | tekst | Phantasmal Flames Booster |
+| EAN | tekst/liczba | 196214126084 |
+| Cena Brutto | liczba PL | 36,45 zł |
+| Cena netto | liczba PL | 29,63 zł |
+| Ilość | liczba | 650 |
+| Koszt całkowity netto | liczba PL | 19 259,50 zł |
+
+```csv
+Data zakupu,Nazwa,EAN,Cena Brutto,Cena netto,Ilość,Koszt całkowity netto
+15-01-2026,Phantasmal Flames Booster,196214126084,14,22 zł,11,56 zł,216,2 496,96 zł
+25-06-2026,Phantasmal Flames Booster,196214126084,36,45 zł,29,63 zł,650,19 259,50 zł
+```
+
+### `sprzedaze.csv` ✅ wymagany
+
+| Kolumna | Format | Przykład |
+|---|---|---|
+| Data | DD-MM-YYYY | 26-06-2026 |
+| Nazwa | tekst | Phantasmal Flames Booster |
+| EAN | tekst/liczba | 196214126084 |
+| Liczba sztuk | liczba | 10 |
+| Cena brutto za sztukę | liczba PL | 36,45 zł |
+| VAT % | liczba | 23 |
+| Cena netto za sztukę | liczba PL | 29,63 zł |
+| Suma netto | liczba PL | 296,30 zł |
+
+```csv
+Data,Nazwa,EAN,Liczba sztuk,Cena brutto za sztukę,VAT %,Cena netto za sztukę,Suma netto
+26-06-2026,Phantasmal Flames Booster,196214126084,10,36,45 zł,23,29,63 zł,296,30 zł
+```
+
+### `produkty_zuzyte.csv` ⬜ opcjonalny
+
+Produkty zużyte w transformacjach (np. rozbicie Display na pojedyncze boostery).
+
+```csv
+ID Operacji,Data Transformacji,Nazwa,EAN,Liczba Sztuk
+1,01-01-2026,151 Mini Tin Mix,820650853067,3
+```
+
+### `produkty_powstale.csv` ⬜ opcjonalny
+
+Produkty powstałe z transformacji. Cena jednostkowa jest obliczana automatycznie
+z kosztu FIFO zużytych produktów — nie trzeba jej wpisywać.
+
+```csv
+ID Operacji (Produkty zużyte),Nazwa,EAN,Liczba Sztuk
+1,151 Booster,PKM-151-BOOSTER,6
+```
+
+### `marketing.csv` ⬜ opcjonalny
+
+Produkty wydane na cele marketingowe (prezenty, recenzje). Pomniejszają stan magazynowy,
+koszt FIFO jest traktowany jako koszt marketingu.
+
+```csv
+Nazwa,EAN,Ilosc
+151 Booster,PKM-151-BOOSTER,2
+```
+
+### `koszty.csv` ⬜ opcjonalny
+
+Koszty operacyjne niezwiązane z towarem (wysyłka, opakowania, prowizje).
+Nie pomniejszają podstawy ryczałtu, ale są śledzone dla pełnego obrazu rentowności.
+
+```csv
+Data,Kategoria,Opis,Kwota_netto
+15-01-2026,Wysyłka,Paczka InPost - zamówienie #1234,12.50
+20-01-2026,Opakowania,Koperty bąbelkowe x100,45.00
+```
+
+### `doradztwo.csv` ⬜ opcjonalny (tylko dla `porownanie_podatkowe.py`)
+
+Przychody i koszty z innych rodzajów działalności (np. doradztwo IT).
+Sumowane z przychodami TCG do łącznego porównania podatkowego.
+
+```csv
+Data,Opis,Przychod_netto,Koszt_netto
+10-01-2026,Faktura konsultacje styczeń,5000.00,0.00
+```
+
+## Pliki wyjściowe
+
+Generowane w `<rok>/podsumowanie/` po uruchomieniu `main.py`:
+
+| Plik | Zawartość |
+|---|---|
+| `remanent_fifo_szczegolowy.csv` | Każda pozostała partia z datą zakupu i ceną |
+| `remanent_fifo_podsumowanie.csv` | Stan magazynu zagregowany per produkt |
+| `sprzedaz_fifo.csv` | Log sprzedaży z kosztem FIFO i marżą per transakcja |
+| `marza_po_produktach.csv` | Marża i narzut zagregowane per produkt |
+| `koszty_dodatkowe_podsumowanie.csv` | Koszty operacyjne per kategoria |
+| `koszty_zakupow.csv` | Łączny koszt zakupów roku (wczytywany przez kolejny rok) |
+| `podsumowanie_<rok>.txt` | Pełne podsumowanie finansowe roku w czytelnej formie |
+| `porownanie_podatkowe_<rok>.txt` | Wynik porównania ryczałt vs liniowy |
+
+## Jak działa FIFO między latami
+
+Skrypt automatycznie wczytuje remanent końcowy poprzedniego roku:
+
+```
+2025/podsumowanie/remanent_fifo_szczegolowy.csv  →  punkt startowy dla 2026
+2026/podsumowanie/remanent_fifo_szczegolowy.csv  →  punkt startowy dla 2027
+```
+
+Wystarczy uruchomić `main.py 2026` — nie trzeba nic robić ręcznie.
+
+## Transformacje
+
+Transformacje pozwalają na przeliczanie produktów (np. rozbicie Display na pojedyncze boostery).
+Koszt FIFO zużytych produktów jest automatycznie rozdzielany na powstałe proporcjonalnie
+do ich średnich cen sprzedaży. Jeśli produkt nie ma historii sprzedaży, stosowany jest
+równy podział kosztu.
+
+```
+10x 151 Mini Tin Display (804,87 PLN łącznie)
+  → 10x 151 Mini Tin Mix @ 80,49 PLN/szt.  (osobna transformacja)
+    → 3x 151 Mini Tin Mix zużyte
+      → 6x 151 Booster @ 28,05 PLN/szt.
+```
+
+## Testy
+
+```bash
+uv run pytest -v                    # wszystkie testy
+uv run pytest tests/test_fifo.py -v # tylko testy silnika FIFO
+uv run pytest -v --tb=short         # skrócony traceback przy błędach
+```
+
+## Uwagi
+
+- Liczby w plikach CSV mogą używać formatu polskiego (`12,50` lub `12.50`, ze spacją lub `\xa0` jako separatorem tysięcy, z lub bez `zł`)
+- Daty w formacie `DD-MM-YYYY` (myślnik) lub `DD.MM.YYYY` (kropka) — obie obsługiwane
+- Kolumna EAN jest kluczem do dopasowania produktów między plikami — niespójne EAN-y mogą powodować ujemne stany magazynowe
+- Ujemne stany (`brak_zakupu`) oznaczają brakujące transformacje lub błędne EAN-y — znikają po uzupełnieniu danych
