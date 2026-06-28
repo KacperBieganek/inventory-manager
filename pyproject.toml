@@ -1,0 +1,27 @@
+[project]
+name = "remanent"
+version = "0.1.0"
+description = "FIFO magazyn TCG z rozliczeniami podatkowymi"
+requires-python = ">=3.13"
+dependencies = [
+    "pandas>=2.2",
+]
+
+[project.scripts]
+remanent = "main:main"
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
