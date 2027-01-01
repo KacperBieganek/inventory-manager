@@ -28,13 +28,15 @@ project_root/
 │   ├── data_loader.py
 │   ├── processors.py
 │   ├── product_db.py
+│   ├── recipes.py
 │   ├── reporter.py
 │   └── porownanie_podatkowe.py
 ├── tests/
 │   ├── __init__.py
 │   └── test_fifo.py
 ├── baza/
-│   └── baza_produktow.csv
+│   ├── baza_produktow.csv
+│   └── receptury.csv
 ├── 2025/
 │   ├── zakupy.csv
 │   ├── sprzedaze.csv
@@ -44,6 +46,8 @@ project_root/
 └── 2026/
     ├── zakupy.csv          # wymagany
     ├── sprzedaze.csv       # wymagany
+    ├── transformacje.csv   # opcjonalny
+    ├── wyjatki.csv         # opcjonalny
     ├── produkty_zuzyte.csv # opcjonalny
     ├── produkty_powstale.csv # opcjonalny
     ├── marketing.csv       # opcjonalny
@@ -82,6 +86,16 @@ PKM-151-BOOSTER,151 Booster,
 `main.py` uzupełnia po nazwie puste EAN-y oraz `❌ BRAK W BAZIE`, a na początku wypisuje:
 produkty bez EAN, EAN-y spoza bazy i EAN-y niezgodne z nazwą.
 
+### `baza/receptury.csv` — zawartość produktów (wspólna dla wszystkich lat)
+
+Co powstaje z otwarcia **jednej** sztuki produktu, jeden wiersz na każdy rodzaj zawartości.
+EAN-y można pominąć, jeśli nazwy są w bazie produktów.
+
+```csv
+EAN produktu,Produkt,EAN zawartości,Zawartość,Ilość
+820650853067,151 Mini Tin Mix,PKM-151-BOOSTER,151 Booster,2
+```
+
 ### `zakupy.csv` ✅ wymagany
 
 | Kolumna | Format | Przykład |
@@ -118,6 +132,30 @@ Darmowe sztuki (np. 1 gratis przy zakupie 35) dopisz jako osobny zakup z ceną n
 ```csv
 Data,Nazwa,EAN,Liczba sztuk,Cena brutto za sztukę,VAT %,Cena netto za sztukę,Suma netto
 26-06-2026,Phantasmal Flames Booster,196214126084,10,36,45 zł,23,29,63 zł,296,30 zł
+```
+
+### `transformacje.csv` ⬜ opcjonalny
+
+Otwarcia produktów, jeden wiersz na otwarcie. Zawartość pochodzi z `baza/receptury.csv`.
+EAN można pominąć, jeśli nazwa jest w bazie produktów. Otwarcia bez receptury są pomijane i wypisywane na początku.
+
+```csv
+Data,Nazwa,EAN,Liczba Sztuk
+05-01-2027,151 Mini Tin Mix,,3
+```
+
+Pliki `produkty_zuzyte.csv` i `produkty_powstale.csv` służą do wyjątków: wymian, pakowania boosterów
+w boxy i produktów o zmiennej zawartości. Tej samej transformacji nie wpisuj w obu miejscach.
+Jeśli ręczny wpis nie zgadza się z recepturą, `main.py` wypisze różnicę.
+
+### `wyjatki.csv` ⬜ opcjonalny
+
+Ręczne transformacje, które celowo różnią się od receptury. `main.py` nie ostrzega o nich, tylko wypisuje ich ID.
+Obliczenia się nie zmieniają. Po zmianie numeracji ID popraw też ten plik.
+
+```csv
+ID Operacji,Powód
+22,Jeden blister miał 2x Scarlet & Violet Booster (błąd producenta)
 ```
 
 ### `produkty_zuzyte.csv` ⬜ opcjonalny
@@ -197,6 +235,8 @@ Skrypt automatycznie wczytuje remanent końcowy poprzedniego roku:
 Wystarczy uruchomić `main.py 2026` — nie trzeba nic robić ręcznie.
 
 ## Transformacje
+
+Transformacje są przetwarzane według daty, a w obrębie dnia w kolejności wpisów (najpierw pliki ręczne).
 
 Transformacje pozwalają na przeliczanie produktów (np. rozbicie Display na pojedyncze boostery).
 Koszt FIFO zużytych produktów jest automatycznie rozdzielany na powstałe proporcjonalnie

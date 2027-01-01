@@ -8,7 +8,8 @@ import pandas as pd
 
 from fifo_engine import InventoryFIFO
 from data_loader import load_data
-from product_db import ProductDatabase, load_product_database, apply_product_database, print_problems
+from product_db import ProductDatabase, load_product_database, apply_product_database, print_items, print_problems
+from recipes import load_recipes, check_against_recipes, expand_openings
 from processors import process_purchases, process_transformations, process_sales, process_marketing, build_price_map
 from reporter import generate_reports
 
@@ -234,6 +235,16 @@ def main(csv_year: str = "2026"):
     print("\nBAZA PRODUKTÓW:")
     database = load_product_database(project_root / 'baza' / 'baza_produktow.csv')
     print_problems(apply_product_database(data, database))
+
+    print("\nRECEPTURY:")
+    recipes = load_recipes(project_root / 'baza' / 'receptury.csv', database)
+    mismatches, accepted = check_against_recipes(data, recipes, database)
+    opened, skipped_openings = expand_openings(data, recipes, database)
+    print(f"  {len(recipes)} receptur, {opened} otwarć z transformacje.csv")
+    if accepted:
+        print(f"  ✓ Zaakceptowane wyjątki (wyjatki.csv): ID {', '.join(accepted)}")
+    print_items('Otwarcia POMINIĘTE — popraw transformacje.csv lub receptury.csv', skipped_openings)
+    print_items('Zawartość niezgodna z recepturą — sprawdź wpis', mismatches)
 
     print("\nPRÓBKI DANYCH:")
     safe_print_sample(data['zakupy'], "ZAKUPY")

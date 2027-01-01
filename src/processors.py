@@ -127,11 +127,13 @@ def process_transformations(inv: InventoryFIFO, zuzyte_df: pd.DataFrame, powstal
     ean_col_zuzyte = next((col for col in zuzyte_df.columns if col.upper() == 'EAN'), None)
     ean_col_powstale = next((col for col in powstale_df.columns if col.upper() == 'EAN'), None)
 
+    order_col = 'Data Transformacji' if 'Data Transformacji' in zuzyte_df.columns else 'Data'
     zuzyte_groups = zuzyte_df.groupby(id_col_zuzyte)
+    ids_by_date = zuzyte_df.dropna(subset=[id_col_zuzyte]).sort_values(order_col, kind='stable')[id_col_zuzyte].unique()
     processed = 0
     skipped = 0
 
-    for id_operacji in zuzyte_groups.groups.keys():
+    for id_operacji in ids_by_date:
         try:
             used_rows = zuzyte_groups.get_group(id_operacji)
             date_col = 'Data Transformacji' if 'Data Transformacji' in used_rows.columns else 'Data'

@@ -10,6 +10,9 @@ except:
     locale.setlocale(locale.LC_ALL, 'C')
 
 
+NIEPOPRAWNA_DATA = '1900-01-01'
+
+
 def parse_pl_number(value):
     """42,00 -> 42.00 (handles regular and non-breaking spaces from Excel exports)"""
     if pd.isna(value):
@@ -22,14 +25,14 @@ def parse_pl_number(value):
 def parse_pl_date(datestr):
     """DD-MM-YYYY -> YYYY-MM-DD (also handles DD.MM.YYYY for backward compat)"""
     if pd.isna(datestr):
-        return '1900-01-01'
+        return NIEPOPRAWNA_DATA
     try:
         parsed = pd.to_datetime(str(datestr).strip(), dayfirst=True, errors='coerce')
         if pd.isna(parsed):
-            return '1900-01-01'
+            return NIEPOPRAWNA_DATA
         return parsed.strftime('%Y-%m-%d')
     except:
-        return '1900-01-01'
+        return NIEPOPRAWNA_DATA
 
 
 def _load_produkty_zuzyte(path: Path) -> pd.DataFrame:
@@ -48,6 +51,17 @@ def _load_produkty_powstale(path: Path) -> pd.DataFrame:
         df['Cena Brutto'] = df['Cena Brutto'].apply(parse_pl_number)
     df['Liczba Sztuk'] = pd.to_numeric(df['Liczba Sztuk'], errors='coerce')
     return df
+
+
+def _load_transformacje(path: Path) -> pd.DataFrame:
+    df = pd.read_csv(path, dtype=str)
+    df['Data'] = df['Data'].apply(parse_pl_date)
+    df['Liczba Sztuk'] = pd.to_numeric(df['Liczba Sztuk'], errors='coerce')
+    return df
+
+
+def _load_wyjatki(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path, dtype=str)
 
 
 def _load_marketing(path: Path) -> pd.DataFrame:
@@ -102,6 +116,10 @@ def load_data(csv_folder: Path) -> Dict[str, pd.DataFrame]:
                             ['ID Operacji', 'Data Transformacji', 'Nazwa', 'EAN', 'Liczba Sztuk']),
         'produkty_powstale': ('produkty_powstale.csv', _load_produkty_powstale,
                               ['ID Operacji (Produkty zużyte)', 'Nazwa', 'EAN', 'Liczba Sztuk']),
+        'transformacje': ('transformacje.csv', _load_transformacje,
+                          ['Data', 'Nazwa', 'EAN', 'Liczba Sztuk']),
+        'wyjatki': ('wyjatki.csv', _load_wyjatki,
+                    ['ID Operacji', 'Powód']),
         'marketing': ('marketing.csv', _load_marketing,
                       ['Nazwa', 'Ilosc']),
         'koszty': ('koszty.csv', _load_koszty,
