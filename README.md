@@ -29,6 +29,7 @@ project_root/
 │   ├── processors.py
 │   ├── product_db.py
 │   ├── recipes.py
+│   ├── remament_diff.py
 │   ├── reporter.py
 │   └── porownanie_podatkowe.py
 ├── tests/
@@ -48,6 +49,7 @@ project_root/
     ├── sprzedaze.csv       # wymagany
     ├── transformacje.csv   # opcjonalny
     ├── wyjatki.csv         # opcjonalny
+    ├── spis_calosc.csv     # opcjonalny (tylko dla remament_diff.py)
     ├── produkty_zuzyte.csv # opcjonalny
     ├── produkty_powstale.csv # opcjonalny
     ├── marketing.csv       # opcjonalny
@@ -63,6 +65,9 @@ uv run python src/main.py 2026
 
 # Porównanie podatkowe: ryczałt 3% vs liniowy 19%
 uv run python src/porownanie_podatkowe.py 2026
+
+# Porównanie stanu FIFO z fizycznym spisem (najpierw uruchom main.py)
+uv run python src/remament_diff.py 2026
 
 # Testy jednostkowe
 uv run pytest -v
@@ -187,6 +192,16 @@ Nazwa,EAN,Ilosc
 151 Booster,PKM-151-BOOSTER,2
 ```
 
+### `spis_calosc.csv` ⬜ opcjonalny (tylko dla `remament_diff.py`)
+
+Fizyczny spis z natury. Ten sam produkt może wystąpić w kilku wierszach (np. różne półki), ilości się sumują.
+Wpisz `0`, jeśli produktu nie ma. Pusta ilość lub brak wiersza oznacza „nie policzono”. Kolumna EAN jest opcjonalna.
+
+```csv
+Nazwa,Ilosc
+151 Booster Bundle,107
+```
+
 ### `koszty.csv` ⬜ opcjonalny
 
 Koszty operacyjne niezwiązane z towarem (wysyłka, opakowania, prowizje).
@@ -219,6 +234,7 @@ Generowane w `<rok>/podsumowanie/` po uruchomieniu `main.py`:
 | `sprzedaz_fifo.csv` | Log sprzedaży z kosztem FIFO i marżą per transakcja |
 | `marza_po_produktach.csv` | Marża i narzut zagregowane per produkt |
 | `koszty_dodatkowe_podsumowanie.csv` | Koszty operacyjne per kategoria |
+| `remanent_diff_<rok>.csv` | Różnice między FIFO a spisem (z `remament_diff.py`) |
 | `koszty_zakupow.csv` | Łączny koszt zakupów roku (wczytywany przez kolejny rok) |
 | `podsumowanie_<rok>.txt` | Pełne podsumowanie finansowe roku w czytelnej formie |
 | `porownanie_podatkowe_<rok>.txt` | Wynik porównania ryczałt vs liniowy |
