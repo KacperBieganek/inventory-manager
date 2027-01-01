@@ -85,10 +85,8 @@ def save_purchase_cost_summary(koszt_biezacego_roku: float, summary_folder: Path
     print(f"✓ Koszt zakupów: {koszt_biezacego_roku:,.2f} PLN → koszty_zakupow.csv")
 
 
-def save_console_summary(report: dict, lacznie_zakupiono: float, summary_folder: Path, csv_year: str,
-                         koszty_dodatkowe: float = 0.0, koszty_df: pd.DataFrame = None):
-    """Zapisuje podsumowanie finansowe i remanent do pliku tekstowego."""
-    import io
+def financial_summary(report: dict, lacznie_zakupiono: float, koszty_df: pd.DataFrame, przychody_df: pd.DataFrame) -> list:
+    """Zwraca wiersze podsumowania finansowego roku."""
     saleslog = report['saleslog']
     sprzedaz_rows = [r for r in saleslog if r.get('Typ') != 'marketing']
     marketing_rows = [r for r in saleslog if r.get('Typ') == 'marketing']
@@ -102,36 +100,53 @@ def save_console_summary(report: dict, lacznie_zakupiono: float, summary_folder:
     narzut_pct = round(zysk_netto / koszt_total * 100, 2) if koszt_total > 0 else 0.0
     wartosc_magazynu = report['total_value_netto']
 
-    ryczalt = round(przychod_total * RYCZALT_STAWKA, 2)
-    zysk_po_opodatkowaniu = zysk_netto - ryczalt
-    zysk_rzeczywisty = zysk_po_opodatkowaniu - koszty_dodatkowe
+    inne_przychody = round(przychody_df['Kwota_netto'].sum(), 2)
+    koszty_dodatkowe = round(koszty_df['Kwota_netto'].sum(), 2)
 
-    lines = []
-    lines.append(f"PODSUMOWANIE ROKU {csv_year}")
-    lines.append("=" * 60)
-    lines.append(f"  Łączna wartość zakupów (koszt):    {lacznie_zakupiono:>12,.2f} PLN")
-    lines.append(f"  ──────────────────────────────────────────────────")
-    lines.append(f"  Przychód netto (sprzedaż):         {przychod_total:>12,.2f} PLN")
-    lines.append(f"  Koszt własny sprzedanych:           {koszt_sprzedanych:>12,.2f} PLN")
-    lines.append(f"  Koszt marketingu:                   {koszt_marketingu:>12,.2f} PLN")
-    lines.append(f"  Łączny koszt:                       {koszt_total:>12,.2f} PLN")
-    lines.append(f"  ──────────────────────────────────────────────────")
-    lines.append(f"  Zysk netto:                         {zysk_netto:>+12,.2f} PLN")
-    lines.append(f"  Marża (od przychodu):               {marza_pct:>11,.2f}%")
-    lines.append(f"  Narzut (od kosztu):                 {narzut_pct:>11,.2f}%")
-    lines.append(f"  ──────────────────────────────────────────────────")
-    lines.append(f"  Ryczałt ({RYCZALT_STAWKA*100:.0f}% od przychodu netto):     {ryczalt:>12,.2f} PLN")
-    lines.append(f"  Zysk po opodatkowaniu:              {zysk_po_opodatkowaniu:>+12,.2f} PLN")
-    lines.append(f"  ──────────────────────────────────────────────────")
-    lines.append(f"  Koszty dodatkowe (wysyłka i inne):  {koszty_dodatkowe:>12,.2f} PLN")
-    if koszty_df is not None and not koszty_df.empty:
-        kat_summary = koszty_df.groupby('Kategoria')['Kwota_netto'].sum().round(2).sort_values(ascending=False)
-        for kategoria, kwota in kat_summary.items():
-            lines.append(f"    - {kategoria:<32} {kwota:>10,.2f} PLN")
-    lines.append(f"  Zysk rzeczywisty (po wszystkich kosztach): {zysk_rzeczywisty:>+12,.2f} PLN")
-    lines.append(f"  ──────────────────────────────────────────────────")
-    lines.append(f"  Wartość magazynu (pozostały towar): {wartosc_magazynu:>12,.2f} PLN")
-    lines.append(f"  Wynik łączny (zysk rzeczywisty + magazyn): {zysk_rzeczywisty + wartosc_magazynu:>+12,.2f} PLN")
+    # Ryczałt liczony od przychodu netto razem z wysyłką zapłaconą przez klientów (VAT nie wchodzi do podstawy)
+    ryczalt = round((przychod_total + inne_przychody) * RYCZALT_STAWKA, 2)
+    zysk_po_opodatkowaniu = zysk_netto + inne_przychody - ryczalt
+    zysk_rzeczywisty = zysk_po_opodatkowaniu - koszty_dodatkowe
+    kreska = "  ──────────────────────────────────────────────────"
+
+    lines = [
+        f"  Łączna wartość zakupów (koszt):    {lacznie_zakupiono:>12,.2f} PLN",
+        kreska,
+        f"  Przychód netto (sprzedaż):         {przychod_total:>12,.2f} PLN",
+        f"  Koszt własny sprzedanych:           {koszt_sprzedanych:>12,.2f} PLN",
+        f"  Koszt marketingu:                   {koszt_marketingu:>12,.2f} PLN",
+        f"  Łączny koszt:                       {koszt_total:>12,.2f} PLN",
+        kreska,
+        f"  Zysk netto:                         {zysk_netto:>+12,.2f} PLN",
+        f"  Marża (od przychodu):               {marza_pct:>11,.2f}%",
+        f"  Narzut (od kosztu):                 {narzut_pct:>11,.2f}%",
+        kreska,
+    ]
+    if not przychody_df.empty:
+        lines.append(f"  Inne przychody (przychody.csv):     {inne_przychody:>12,.2f} PLN")
+        for opis, kwota in przychody_df.groupby('Opis')['Kwota_netto'].sum().round(2).sort_values(ascending=False).items():
+            lines.append(f"    - {opis:<45} {kwota:>10,.2f} PLN")
+        lines.append(kreska)
+    lines += [
+        f"  Ryczałt ({RYCZALT_STAWKA*100:.0f}% od przychodu netto):     {ryczalt:>12,.2f} PLN",
+        f"  Zysk po opodatkowaniu:              {zysk_po_opodatkowaniu:>+12,.2f} PLN",
+        kreska,
+        f"  Koszty dodatkowe (wysyłka i inne):  {koszty_dodatkowe:>12,.2f} PLN",
+    ]
+    for kategoria, kwota in koszty_df.groupby('Kategoria')['Kwota_netto'].sum().round(2).sort_values(ascending=False).items():
+        lines.append(f"    - {kategoria:<32} {kwota:>10,.2f} PLN")
+    return lines + [
+        f"  Zysk rzeczywisty (po wszystkich kosztach): {zysk_rzeczywisty:>+12,.2f} PLN",
+        kreska,
+        f"  Wartość magazynu (pozostały towar): {wartosc_magazynu:>12,.2f} PLN",
+        f"  Wynik łączny (zysk rzeczywisty + magazyn): {zysk_rzeczywisty + wartosc_magazynu:>+12,.2f} PLN",
+    ]
+
+
+def save_console_summary(report: dict, summary: list, summary_folder: Path, csv_year: str):
+    """Zapisuje podsumowanie finansowe i remanent do pliku tekstowego."""
+    wartosc_magazynu = report['total_value_netto']
+    lines = [f"PODSUMOWANIE ROKU {csv_year}", "=" * 60, *summary]
     lines.append("")
     lines.append("REMANENT FIFO")
     lines.append("=" * 60)
@@ -149,11 +164,11 @@ def save_console_summary(report: dict, lacznie_zakupiono: float, summary_folder:
     print(f"✓ Podsumowanie roku → podsumowanie_{csv_year}.txt")
 
 
-def save_koszty_summary(koszty_df: pd.DataFrame, summary_folder: Path) -> float:
+def save_koszty_summary(koszty_df: pd.DataFrame, summary_folder: Path):
     """Zapisuje podsumowanie kosztów dodatkowych (niezwiązanych z towarem) pogrupowane po kategorii."""
     if koszty_df.empty:
         print("  Brak danych w koszty.csv")
-        return 0.0
+        return
 
     summary = koszty_df.groupby('Kategoria')['Kwota_netto'].sum().round(2).reset_index()
     summary = summary.sort_values('Kwota_netto', ascending=False)
@@ -161,56 +176,6 @@ def save_koszty_summary(koszty_df: pd.DataFrame, summary_folder: Path) -> float:
 
     total = round(koszty_df['Kwota_netto'].sum(), 2)
     print(f"✓ Koszty dodatkowe: {len(koszty_df)} pozycji, razem {total:,.2f} PLN → koszty_dodatkowe_podsumowanie.csv")
-    return total
-
-
-def print_financial_summary(report: dict, lacznie_zakupiono: float = 0.0, koszty_dodatkowe: float = 0.0, koszty_df: pd.DataFrame = None):
-    saleslog = report['saleslog']
-    sprzedaz_rows = [r for r in saleslog if r.get('Typ') != 'marketing']
-    marketing_rows = [r for r in saleslog if r.get('Typ') == 'marketing']
-
-    przychod_total = sum(r.get('Przychod_netto', 0) for r in sprzedaz_rows)
-    koszt_sprzedanych = sum(r.get('Koszt_FIFO_netto', 0) for r in sprzedaz_rows)
-    koszt_marketingu = sum(r.get('Koszt_FIFO_netto', 0) for r in marketing_rows)
-    koszt_total = koszt_sprzedanych + koszt_marketingu
-    zysk_netto = przychod_total - koszt_total
-    marza_pct = round(zysk_netto / przychod_total * 100, 2) if przychod_total > 0 else 0.0
-    narzut_pct = round(zysk_netto / koszt_total * 100, 2) if koszt_total > 0 else 0.0
-    wartosc_magazynu = report['total_value_netto']
-
-    # Ryczałt liczony od przychodu netto ze sprzedaży (VAT nie wchodzi do podstawy)
-    ryczalt = round(przychod_total * RYCZALT_STAWKA, 2)
-    zysk_po_opodatkowaniu = zysk_netto - ryczalt
-    zysk_rzeczywisty = zysk_po_opodatkowaniu - koszty_dodatkowe
-
-    print("\n" + "=" * 60)
-    print("PODSUMOWANIE FINANSOWE")
-    print("=" * 60)
-    print(f"  Łączna wartość zakupów (koszt):    {lacznie_zakupiono:>12,.2f} PLN")
-    print(f"  ──────────────────────────────────────────────────")
-    print(f"  Przychód netto (sprzedaż):         {przychod_total:>12,.2f} PLN")
-    print(f"  Koszt własny sprzedanych:           {koszt_sprzedanych:>12,.2f} PLN")
-    print(f"  Koszt marketingu:                   {koszt_marketingu:>12,.2f} PLN")
-    print(f"  Łączny koszt:                       {koszt_total:>12,.2f} PLN")
-    print(f"  ──────────────────────────────────────────────────")
-    print(f"  Zysk netto:                         {zysk_netto:>+12,.2f} PLN")
-    print(f"  Marża (od przychodu):               {marza_pct:>11,.2f}%")
-    print(f"  Narzut (od kosztu):                 {narzut_pct:>11,.2f}%")
-    print(f"  ──────────────────────────────────────────────────")
-    print(f"  Ryczałt ({RYCZALT_STAWKA*100:.0f}% od przychodu netto):     {ryczalt:>12,.2f} PLN")
-    print(f"  Zysk po opodatkowaniu:              {zysk_po_opodatkowaniu:>+12,.2f} PLN")
-    print(f"  ──────────────────────────────────────────────────")
-    print(f"  Koszty dodatkowe (wysyłka i inne):  {koszty_dodatkowe:>12,.2f} PLN")
-    if koszty_df is not None and not koszty_df.empty:
-        for _, row in koszty_df.groupby('Kategoria')['Kwota_netto'].sum().round(2).sort_values(ascending=False).items():
-            pass
-        kat_summary = koszty_df.groupby('Kategoria')['Kwota_netto'].sum().round(2).sort_values(ascending=False)
-        for kategoria, kwota in kat_summary.items():
-            print(f"    - {kategoria:<32} {kwota:>10,.2f} PLN")
-    print(f"  Zysk rzeczywisty (po wszystkich kosztach): {zysk_rzeczywisty:>+12,.2f} PLN")
-    print(f"  ──────────────────────────────────────────────────")
-    print(f"  Wartość magazynu (pozostały towar): {wartosc_magazynu:>12,.2f} PLN")
-    print(f"  Wynik łączny (zysk rzeczywisty + magazyn): {zysk_rzeczywisty + wartosc_magazynu:>+12,.2f} PLN")
 
 
 def main(csv_year: str = "2026"):
@@ -291,11 +256,15 @@ def main(csv_year: str = "2026"):
         print("  Brak pliku marketing.csv")
 
     print("\n5. KOSZTY DODATKOWE (wysyłka i inne)...")
-    koszty_dodatkowe = save_koszty_summary(data['koszty'], summary_folder)
+    save_koszty_summary(data['koszty'], summary_folder)
 
     report = inv.get_stock_report()
 
-    print_financial_summary(report, lacznie_zakupiono, koszty_dodatkowe, data['koszty'])
+    summary = financial_summary(report, lacznie_zakupiono, data['koszty'], data['przychody'])
+    print("\n" + "=" * 60)
+    print("PODSUMOWANIE FINANSOWE")
+    print("=" * 60)
+    print("\n".join(summary))
 
     print("\n" + "=" * 60)
     print("REMANENT FIFO")
@@ -305,7 +274,7 @@ def main(csv_year: str = "2026"):
 
     generate_reports(report, summary_folder)
     save_purchase_cost_summary(koszt_biezacego_roku, summary_folder)
-    save_console_summary(report, lacznie_zakupiono, summary_folder, csv_year, koszty_dodatkowe, data['koszty'])
+    save_console_summary(report, summary, summary_folder, csv_year)
 
     if report['stock']:
         print("\nTOP 10 NAJDROŻSZYCH PARTII:")

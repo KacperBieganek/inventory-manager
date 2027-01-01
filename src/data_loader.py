@@ -70,7 +70,7 @@ def _load_marketing(path: Path) -> pd.DataFrame:
     return df
 
 
-def _load_koszty(path: Path) -> pd.DataFrame:
+def _load_kwoty_netto(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, dtype=str)
     df['Data'] = df['Data'].apply(parse_pl_date)
     df['Kwota_netto'] = df['Kwota_netto'].apply(parse_pl_number)
@@ -122,8 +122,10 @@ def load_data(csv_folder: Path) -> Dict[str, pd.DataFrame]:
                     ['ID Operacji', 'Powód']),
         'marketing': ('marketing.csv', _load_marketing,
                       ['Nazwa', 'Ilosc']),
-        'koszty': ('koszty.csv', _load_koszty,
+        'koszty': ('koszty.csv', _load_kwoty_netto,
                    ['Data', 'Kategoria', 'Opis', 'Kwota_netto']),
+        'przychody': ('przychody.csv', _load_kwoty_netto,
+                      ['Data', 'Opis', 'Kwota_netto']),
     }
 
     for name, (filename, loader, empty_cols) in optional.items():

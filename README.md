@@ -55,6 +55,7 @@ project_root/
     ├── sprzedaze.csv       # wymagany
     ├── transformacje.csv   # opcjonalny
     ├── wyjatki.csv         # opcjonalny
+    ├── przychody.csv       # opcjonalny
     ├── spis_calosc.csv     # opcjonalny (tylko dla remament_diff.py)
     ├── produkty_zuzyte.csv # opcjonalny
     ├── produkty_powstale.csv # opcjonalny
@@ -324,6 +325,17 @@ Nie pomniejszają podstawy ryczałtu, ale są śledzone dla pełnego obrazu rent
 Data,Kategoria,Opis,Kwota_netto
 15-01-2026,Wysyłka,Paczka InPost - zamówienie #1234,12.50
 20-01-2026,Opakowania,Koperty bąbelkowe x100,45.00
+```
+
+### `przychody.csv` ⬜ opcjonalny
+
+Przychody, które nie są sprzedażą produktów z `sprzedaze.csv`, głównie wysyłka zapłacona przez klientów.
+Są doliczane do podstawy ryczałtu i do zysku, ale nie zmieniają marży na towarze ani magazynu.
+Nie wpisuj tu wysyłki, która jest już w cenie produktu w `sprzedaze.csv`.
+
+```csv
+Data,Opis,Kwota_netto
+31-12-2026,Wysyłka - Empik,"120,00 zł"
 ```
 
 ### `doradztwo.csv` ⬜ opcjonalny (tylko dla `porownanie_podatkowe.py`)
