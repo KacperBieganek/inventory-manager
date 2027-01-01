@@ -27,6 +27,7 @@ project_root/
 │   ├── fifo_engine.py
 │   ├── data_loader.py
 │   ├── processors.py
+│   ├── product_db.py
 │   ├── reporter.py
 │   └── porownanie_podatkowe.py
 ├── tests/
@@ -65,6 +66,22 @@ uv run pytest -v
 
 ## Pliki wejściowe
 
+### `baza/baza_produktow.csv` — baza produktów (wspólna dla wszystkich lat)
+
+Jeden wiersz na EAN. `Inne nazwy` (rozdzielone `|`) to inne nazwy tego samego produktu.
+Jeśli różne produkty mają ten sam kod (np. puszki z inną kartą promo), dodaj literę: `820650876202-A`, `820650876202-B`.
+W plikach rocznych może zostać wspólny kod — `main.py` wybierze wariant po nazwie.
+Wielkość liter, dodatkowe spacje i ` - ` nie mają znaczenia (`151 - Booster` = `151 Booster`).
+
+```csv
+EAN,Nazwa,Inne nazwy
+PKM-151-BOOSTER,151 Booster,
+810155273231,Origins Booster,Riftbound Origins Booster
+```
+
+`main.py` uzupełnia po nazwie puste EAN-y oraz `❌ BRAK W BAZIE`, a na początku wypisuje:
+produkty bez EAN, EAN-y spoza bazy i EAN-y niezgodne z nazwą.
+
 ### `zakupy.csv` ✅ wymagany
 
 | Kolumna | Format | Przykład |
@@ -82,6 +99,8 @@ Data zakupu,Nazwa,EAN,Cena Brutto,Cena netto,Ilość,Koszt całkowity netto
 15-01-2026,Phantasmal Flames Booster,196214126084,14,22 zł,11,56 zł,216,2 496,96 zł
 25-06-2026,Phantasmal Flames Booster,196214126084,36,45 zł,29,63 zł,650,19 259,50 zł
 ```
+
+Darmowe sztuki (np. 1 gratis przy zakupie 35) dopisz jako osobny zakup z ceną netto `0,00 zł`.
 
 ### `sprzedaze.csv` ✅ wymagany
 

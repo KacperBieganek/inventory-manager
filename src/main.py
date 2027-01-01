@@ -8,6 +8,7 @@ import pandas as pd
 
 from fifo_engine import InventoryFIFO
 from data_loader import load_data
+from product_db import ProductDatabase, load_product_database, apply_product_database, print_problems
 from processors import process_purchases, process_transformations, process_sales, process_marketing, build_price_map
 from reporter import generate_reports
 
@@ -28,7 +29,7 @@ def safe_print_sample(df, name):
     print()
 
 
-def load_previous_stock(inv: InventoryFIFO, prev_year_folder: Path):
+def load_previous_stock(inv: InventoryFIFO, prev_year_folder: Path, database: ProductDatabase):
     """
     Wczytuje remanent końcowy poprzedniego roku (remanent_fifo_szczegolowy.csv)
     i dodaje każdą partię do kolejek FIFO jako punkt startowy.
@@ -50,8 +51,9 @@ def load_previous_stock(inv: InventoryFIFO, prev_year_folder: Path):
         qty = float(row['Ilosc_pozostala'])
         price = float(row['Cena_zakupu'])
 
-        if not ean or ean in ('', 'nan'):
-            ean = product_name
+        if ean == 'nan':
+            ean = ''
+        ean = database.resolve_ean(product_name, ean) or product_name
 
         if qty > 0 and product_name:
             inv.add_purchase(ean, product_name, date, qty, price)
@@ -229,6 +231,10 @@ def main(csv_year: str = "2026"):
 
     data = load_data(csv_folder)
 
+    print("\nBAZA PRODUKTÓW:")
+    database = load_product_database(project_root / 'baza' / 'baza_produktow.csv')
+    print_problems(apply_product_database(data, database))
+
     print("\nPRÓBKI DANYCH:")
     safe_print_sample(data['zakupy'], "ZAKUPY")
     safe_print_sample(data['sprzedaze'], "SPRZEDAŻE")
@@ -241,7 +247,7 @@ def main(csv_year: str = "2026"):
     prev_year_folder = project_root / prev_year
     print(f"\n0a. REMANENT Z POPRZEDNIEGO ROKU ({prev_year})...")
     if prev_year_folder.exists():
-        load_previous_stock(inv, prev_year_folder)
+        load_previous_stock(inv, prev_year_folder, database)
     else:
         print(f"  Brak folderu poprzedniego roku: {prev_year_folder}")
 
