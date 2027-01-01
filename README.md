@@ -25,6 +25,7 @@ project_root/
 ├── src/
 │   ├── main.py
 │   ├── fifo_engine.py
+│   ├── ksef_download.py
 │   ├── data_loader.py
 │   ├── processors.py
 │   ├── product_db.py
@@ -72,6 +73,26 @@ uv run python src/remament_diff.py 2026
 # Testy jednostkowe
 uv run pytest -v
 ```
+
+## Import zakupów z KSeF
+
+### Jednorazowo: token
+
+W aplikacji KSeF wygeneruj token tylko z uprawnieniem do **przeglądania faktur** i zapisz go w Pęku kluczy macOS (polecenie zapyta o token, więc nie trafi on do historii terminala):
+
+```bash
+security add-generic-password -U -s remanent-ksef -a TWOJ_NIP -w
+```
+
+### Co miesiąc
+
+1. Pobierz nowe faktury do `<rok>/ksef/faktury/`:
+
+   ```bash
+   uv run python src/ksef_download.py 2026
+   ```
+
+   Gdy w okresie (ok. 3 miesiące) brakuje co najmniej 20 faktur, program zamawia je w KSeF jedną paczką (eksport asynchroniczny). Mniejsze braki pobiera pojedynczo, do 64 faktur na godzinę. Pobieranie można przerwać i uruchomić ponownie, zapisane faktury zostają. Zamiast tego można też wrzucić do folderu pliki XML pobrane ręcznie.
 
 ## Pliki wejściowe
 

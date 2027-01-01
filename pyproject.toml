@@ -4,14 +4,15 @@ version = "0.1.0"
 description = "FIFO magazyn TCG z rozliczeniami podatkowymi"
 requires-python = ">=3.13"
 dependencies = [
+    "cryptography>=45",
     "pandas>=2.2",
 ]
 
 [project.scripts]
 remanent = "main:main"
 
-[tool.uv]
-dev-dependencies = [
+[dependency-groups]
+dev = [
     "pytest>=8.0",
 ]
 
