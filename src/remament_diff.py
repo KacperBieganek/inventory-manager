@@ -1,96 +1,102 @@
-import pandas as pd
+"""Porównuje stan magazynu z FIFO z fizycznym spisem (<rok>/spis_calosc.csv)."""
 import sys
-import os
 from pathlib import Path
 
-def generate_diff(summary_path, inventory_path, output_path='remanent_diff.csv'):
-    """
-    Porównuje stan z podsumowania FIFO z fizycznym spisem.
-    Generuje plik z różnicami (tylko produkty z roznicą != 0).
-    SORTUJE: najpierw 'za mało' (rosnąco), potem 'za dużo' (rosnąco).
-    """
+import pandas as pd
 
-    # Ładujemy pliki
-    sum_df = pd.read_csv(summary_path)
-    inv_df = pd.read_csv(inventory_path)
+from data_loader import parse_pl_number
+from product_db import ProductDatabase, clean_ean, load_product_database, normalize_name
 
-    # Standaryzujemy nazwy kolumn
-    sum_df = sum_df.rename(columns={'Produkt': 'Nazwa', 'Ilosc_pozostala': 'Ilosc_podsumowanie'})
-    inv_df = inv_df.rename(columns={'Nazwa': 'Nazwa', 'Ilosc': 'Ilosc_spis'})
+KOLUMNY = ['EAN', 'Nazwa', 'Ilosc_podsumowanie', 'Ilosc_spis', 'Roznica', 'Wartosc_roznicy', 'Status']
 
-    # Merge po nazwie (outer join)
-    merged = pd.merge(sum_df[['Nazwa', 'Ilosc_podsumowanie']],
-                      inv_df[['Nazwa', 'Ilosc_spis']],
-                      on='Nazwa', how='outer')
 
-    # Wypełniamy brakujące wartości zerami
-    merged['Ilosc_podsumowanie'] = merged['Ilosc_podsumowanie'].fillna(0).astype(int)
-    merged['Ilosc_spis'] = merged['Ilosc_spis'].fillna(0).astype(int)
+def product_key(name, ean, database: ProductDatabase) -> str:
+    known_ean = database.find_ean(name) or clean_ean(ean)
+    # FIFO wpisuje nazwę w kolumnie EAN, gdy produkt nie ma EAN-u.
+    if not known_ean or normalize_name(known_ean) == normalize_name(name):
+        return normalize_name(name)
+    return known_ean
 
-    # Obliczamy różnicę
-    merged['Roznica'] = merged['Ilosc_spis'] - merged['Ilosc_podsumowanie']
 
-    # Status
-    def get_status(row):
-        if row['Roznica'] > 0:
-            return 'za dużo'
-        elif row['Roznica'] < 0:
-            return 'za mało'
-        return 'OK'
+def summarize_stock(stock_df: pd.DataFrame, database: ProductDatabase) -> pd.DataFrame:
+    df = stock_df.copy()
+    df['klucz'] = [product_key(name, ean, database) for name, ean in zip(df['Produkt'], df['EAN'])]
+    for column in ('Ilosc_pozostala', 'Cena_zakupu'):
+        df[column] = pd.to_numeric(df[column])
 
-    merged['Status'] = merged.apply(get_status, axis=1)
+    in_stock = df[df['Ilosc_pozostala'] > 0].assign(wartosc=lambda d: d['Ilosc_pozostala'] * d['Cena_zakupu'])
+    totals = in_stock.groupby('klucz')[['wartosc', 'Ilosc_pozostala']].sum()
 
-    # Filtrowanie TYLKO różnic (!= 0)
-    diff_only = merged[merged['Roznica'] != 0].copy()
+    summary = df.groupby('klucz').agg(Nazwa_fifo=('Produkt', 'last'), Ilosc_podsumowanie=('Ilosc_pozostala', 'sum'))
+    summary['koszt_szt'] = totals['wartosc'] / totals['Ilosc_pozostala']
+    return summary
 
-    # 🆕 SPECJALNE SORTowanie: za mało (rosnąco) → za dużo (rosnąco)
-    def custom_sort_key(row):
-        if row['Status'] == 'za mało':
-            return (0, row['Roznica'])  # 0 dla "za mało", różnica rosnąco
-        else:  # za dużo
-            return (1, row['Roznica'])  # 1 dla "za dużo", różnica rosnąco
 
-    diff_only['sort_key'] = diff_only.apply(custom_sort_key, axis=1)
-    diff_only = diff_only.sort_values('sort_key').drop('sort_key', axis=1).reset_index(drop=True)
+def summarize_count(count_df: pd.DataFrame, database: ProductDatabase) -> pd.DataFrame:
+    """Sumuje spis po produkcie. Wiersze bez ilości są traktowane jako niepoliczone."""
+    df = count_df.dropna(subset=['Nazwa', 'Ilosc']).copy()
+    eans = df['EAN'] if 'EAN' in df.columns else [None] * len(df)
+    df['klucz'] = [product_key(name, ean, database) for name, ean in zip(df['Nazwa'], eans)]
+    df['Ilosc'] = df['Ilosc'].apply(parse_pl_number)
+    return df.groupby('klucz').agg(Nazwa_spis=('Nazwa', 'first'), Ilosc_spis=('Ilosc', 'sum'))
 
-    # Zapisujemy do CSV
-    diff_only[['Nazwa', 'Ilosc_podsumowanie', 'Ilosc_spis', 'Roznica', 'Status']].to_csv(output_path, index=False)
 
-    print(f"✅ Diff wygenerowany: {output_path}")
-    print(f"📊 Znaleziono {len(diff_only)} produktów z różnicami")
-    print(f"📉 Za mało: {len(diff_only[diff_only['Status'] == 'za mało'])}")
-    print(f"📈 Za dużo: {len(diff_only[diff_only['Status'] == 'za dużo'])}")
+def compare(stock_df: pd.DataFrame, count_df: pd.DataFrame, database: ProductDatabase) -> pd.DataFrame:
+    merged = summarize_stock(stock_df, database).join(summarize_count(count_df, database), how='outer')
+    names = pd.Series(merged.index.map(database.names.get), index=merged.index, dtype=object)
+    merged['Nazwa'] = names.fillna(merged['Nazwa_fifo']).fillna(merged['Nazwa_spis'])
+    merged['EAN'] = [key if key in database.names else '' for key in merged.index]
 
-    return diff_only
+    not_counted = merged['Ilosc_spis'].isna()
+    unknown = merged['Ilosc_podsumowanie'].isna()
+    merged[['Ilosc_podsumowanie', 'Ilosc_spis']] = merged[['Ilosc_podsumowanie', 'Ilosc_spis']].fillna(0.0)
+    merged['Roznica'] = (merged['Ilosc_spis'] - merged['Ilosc_podsumowanie']).round(2)
+    merged['Wartosc_roznicy'] = (merged['Roznica'] * merged['koszt_szt'].fillna(0.0)).round(2)
+
+    merged['Status'] = 'OK'
+    merged.loc[merged['Roznica'] < 0, 'Status'] = 'za mało'
+    merged.loc[merged['Roznica'] > 0, 'Status'] = 'za dużo'
+    merged.loc[unknown & (merged['Roznica'] != 0), 'Status'] = 'brak w systemie'
+    merged.loc[not_counted, 'Status'] = 'nie policzono'
+
+    differences = merged[(merged['Roznica'] != 0) | (not_counted & (merged['Ilosc_podsumowanie'] != 0))]
+    order = {'za mało': 0, 'za dużo': 1, 'brak w systemie': 2, 'nie policzono': 3}
+    return (differences.assign(kolejnosc=differences['Status'].map(order))
+            .sort_values(['kolejnosc', 'Roznica', 'Nazwa'])[KOLUMNY].reset_index(drop=True))
+
+
+def outdated_inputs(year_folder: Path, stock_path: Path) -> list:
+    """Pliki wejściowe zmienione po ostatnim uruchomieniu main.py."""
+    inputs = [p for p in year_folder.glob('*.csv') if p.name != 'spis_calosc.csv']
+    inputs += (year_folder.parent / 'baza').glob('*.csv')
+    return sorted(p.name for p in inputs if p.stat().st_mtime > stock_path.stat().st_mtime)
+
+
+def main(year: str):
+    project_root = Path(__file__).resolve().parent.parent
+    year_folder = project_root / year
+    stock_path = year_folder / 'podsumowanie' / 'remanent_fifo_szczegolowy.csv'
+    count_path = year_folder / 'spis_calosc.csv'
+    for path in (stock_path, count_path):
+        if not path.exists():
+            sys.exit(f"❌ Brak pliku: {path}")
+
+    outdated = outdated_inputs(year_folder, stock_path)
+    if outdated:
+        print(f"⚠️  Raport jest starszy niż: {', '.join(outdated)}. Najpierw uruchom: main.py {year}")
+
+    database = load_product_database(project_root / 'baza' / 'baza_produktow.csv')
+    diff = compare(pd.read_csv(stock_path, dtype=str), pd.read_csv(count_path, dtype=str), database)
+    output_path = stock_path.parent / f'remanent_diff_{year}.csv'
+    diff.to_csv(output_path, index=False)
+
+    print(f"Różnice {year}: {len(diff)} produktów → {output_path.relative_to(project_root)}")
+    for status, group in diff.groupby('Status', sort=False):
+        print(f"\n{status.upper()}: {len(group)} produktów, {group['Wartosc_roznicy'].sum():+,.2f} PLN")
+        print(group[['Nazwa', 'Ilosc_podsumowanie', 'Ilosc_spis', 'Roznica', 'Wartosc_roznicy']].to_string(index=False))
+
 
 if __name__ == "__main__":
-    # 🎯 Podaj rok - np. 2025, 2026
-    ROK = 2025  # <-- ZMIENIAJ TYLKO TUTAJ!
-
-    # Automatyczne ścieżki (folder poziom wyżej)
-    base_dir = Path("../..")
-    summary_path = base_dir / f"{ROK}" / "podsumowanie" / "remanent_fifo_podsumowanie.csv"
-    inventory_path = base_dir / f"{ROK}" / "spis_calosc.csv"
-    output_path = summary_path.parent / f"remanent_diff_{ROK}.csv"  # 📁 W folderze podsumowanie!
-
-    # Walidacja istnienia plików
-    if not summary_path.exists():
-        print(f"❌ Plik podsumowania nie istnieje: {summary_path}")
-        print("Sprawdź czy folder 'podsumowanie' jest w katalogu ../2025/")
-        sys.exit(1)
-
-    if not inventory_path.exists():
-        print(f"❌ Plik spisu nie istnieje: {inventory_path}")
-        print("Sprawdź czy spis_calosc.csv jest w katalogu ../2025/")
-        sys.exit(1)
-
-    print(f"🔍 Porównuję dla roku: {ROK}")
-    print(f"📁 Podsumowanie: {summary_path}")
-    print(f"📁 Spis: {inventory_path}")
-    print(f"📁 Diff zapisany w: {output_path}")
-
-    # Generuj diff
-    diff = generate_diff(str(summary_path), str(inventory_path), str(output_path))
-
-    print("\n📋 Pierwsze 10 różnic (za mało → za dużo):")
-    print(diff[['Nazwa', 'Ilosc_podsumowanie', 'Ilosc_spis', 'Roznica', 'Status']].head(10).to_string(index=False))
+    if len(sys.argv) != 2 or not sys.argv[1].isdigit():
+        sys.exit("Użycie: uv run python src/remament_diff.py <rok>")
+    main(sys.argv[1])
