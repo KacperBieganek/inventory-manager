@@ -25,8 +25,11 @@ project_root/
 ├── src/
 │   ├── main.py
 │   ├── fifo_engine.py
+│   ├── ksef_boxes.py
 │   ├── ksef_download.py
+│   ├── ksef_import.py
 │   ├── data_loader.py
+│   ├── name_match.py
 │   ├── processors.py
 │   ├── product_db.py
 │   ├── recipes.py
@@ -38,7 +41,9 @@ project_root/
 │   └── test_fifo.py
 ├── baza/
 │   ├── baza_produktow.csv
-│   └── receptury.csv
+│   ├── receptury.csv
+│   ├── kody_zestawow.csv    # kody zestawów z faktur, np. ME06
+│   └── slownik_ksef.csv     # tworzony przez ksef_import.py, poza gitem
 ├── 2025/
 │   ├── zakupy.csv
 │   ├── sprzedaze.csv
@@ -93,6 +98,93 @@ security add-generic-password -U -s remanent-ksef -a TWOJ_NIP -w
    ```
 
    Gdy w okresie (ok. 3 miesiące) brakuje co najmniej 20 faktur, program zamawia je w KSeF jedną paczką (eksport asynchroniczny). Mniejsze braki pobiera pojedynczo, do 64 faktur na godzinę. Pobieranie można przerwać i uruchomić ponownie, zapisane faktury zostają. Zamiast tego można też wrzucić do folderu pliki XML pobrane ręcznie.
+
+2. Zamień faktury na zakupy:
+
+   ```bash
+   uv run python src/ksef_import.py 2026
+   ```
+
+3. Uzupełnij `baza/slownik_ksef.csv` (nowe nazwy są na górze) i powtórz krok 2.
+4. Dopisz wiersze z `<rok>/ksef/do_dopisania.csv` do `zakupy.csv`. Program sam nigdy nie zmienia `zakupy.csv`. Zakupy już wpisane są pomijane bez względu na datę, jeśli zgadza się produkt, ilość i koszt. Cena w arkuszu może nie zawierać wysyłki, np. gdy pochodzi z proformy.
+5. Przejrzyj `<rok>/ksef/do_porownania.csv`: ten sam produkt jest już w `zakupy.csv` w podobnym czasie, ale z inną ilością lub kosztem. Dopisz tylko te wiersze, których naprawdę brakuje.
+
+### `baza/slownik_ksef.csv`
+
+| Kolumna | Opis |
+|---|---|
+| NIP, Sprzedawca, Nazwa na fakturze | wypełniane z faktury |
+| Rodzaj | `towar` (importuj), `wysyłka` (dolicz do ceny produktów z tej faktury), `koszt` (do `koszty.csv`), `pomiń`, `pytaj` (pytaj osobno o każdą fakturę), `podział` (kilka produktów w jednej pozycji) albo `sprawdź` (czeka na decyzję) |
+| EAN, Produkt | wystarczy jedno z nich, produkt musi być w bazie; przy rodzaju `koszt` wpisz w Produkt kategorię, np. `Wysyłki` |
+| Mnożnik | `36`: jedna sztuka na fakturze to 36 sztuk produktu; `/36`: 36 sztuk na fakturze to jeden produkt, np. pudełko |
+| Podpowiedź | skąd program zna produkt |
+
+Program sam rozpoznaje produkt po EAN-ie z faktury (także gdy sklep wpisał go w swoje pole z kodem towaru) albo po nazwie (patrz niżej). Pozostałe nazwy porównuje z `zakupy.csv` (ilość, koszt, data wpisu do 90 dni po fakturze) i zapisuje podpowiedź. Te z dopiskiem `UWAGA` są mniej pewne. Po sprawdzeniu zmień `sprawdź` na `towar`.
+
+#### Rozpoznawanie po nazwie
+
+Program pomija nazwy gier i dopiski sklepów, zamienia skróty (`ETB`, `Display`) i kody zestawów (`ME06` to Delta Reign), a potem porównuje nazwę z bazą produktów.
+
+- **Pewna nazwa:** zgadza się opakowanie i każde ważne słowo, i pasuje tylko jeden produkt. Program sam ustawia `towar` i wypisuje ją raz, w części „Rozpoznane po nazwie”. Zły produkt popraw w słowniku, a jeśli program ma o niego zawsze pytać, ustaw `pytaj`.
+- **Podobna nazwa:** program tylko wpisuje podpowiedź `podobna nazwa`.
+
+Pewna nazwa też czeka na odpowiedź, gdy cena jest ponad 2 razy wyższa albo niższa niż zwykle (z tego lub poprzedniego roku), liczba sztuk w nazwie nie pasuje do produktu, EAN-u z faktury nie ma w bazie albo `zakupy.csv` wskazuje inny produkt.
+
+Kody nowych zestawów dopisuj do `baza/kody_zestawow.csv` (kolumny `Kod`, `Zestaw`), np. `ME07` albo `Lorcana 15`.
+
+#### Mieszany towar
+
+Gdy jedna pozycja obejmuje kilka produktów, np. `Tin - Sylveon ex/Greninja ex` albo `Mega Charizard MIX`, program nie zgaduje podziału, tylko pyta osobno o każdą fakturę. W wierszu z numerem faktury ustaw rodzaj `podział` i wpisz w kolumnie Produkt ostateczną ilość każdego produktu:
+
+`5 × 30th Celebration Sylveon ex TIn | 7 × 30th Celebration Greninja ex TIn`
+
+Zamiast `×` można wpisać `x`. Każda sztuka dostaje tę samą cenę. Produkty, które w bazie są jednym miksem, np. `30th Celebration Mini Tin Mix`, nie są dzielone.
+
+#### Faktury na paczki zamiast pudełek
+
+Niektóre sklepy wystawiają fakturę na 36 paczek, choć kupujesz pudełko. Program rozpoznaje takie zakupy w `zakupy.csv`, gdy zgadza się koszt i liczba paczek z receptury (`baza/receptury.csv`). Dla pudełka bez receptury podpowiada je po nazwie i koszcie.
+
+- W wierszu produktu wpisz pudełko i mnożnik `/36`. Gdy liczba paczek nie dzieli się na całe pudełka, a jest receptura, program zapisze je jako paczki.
+- Dla sprzedawcy, który zawsze tak robi, ustaw wiersz z nazwą `*` na `pudełka`. Nowe zakupy pełnych pudełek będą wtedy zapisywane jako pudełka.
+- Dla sprzedawcy, u którego zawsze kupujesz luźne paczki, ustaw wiersz `*` na `paczki`.
+- U pozostałych sprzedawców liczba paczek równa pełnym pudełkom trafia do `do_porownania.csv` z uwagą. Tak samo, gdy pasują dwa rozmiary pudełek (36 i 18).
+
+Przy sprzedawcy z rodzajem `pudełka` komplet wariantów z jednej faktury to zamknięte displaye, np. 10 różnych mini tinów po 2 sztuki to 2 displaye. Liczba wariantów musi się zgadzać z recepturą. Niepełny komplet zostaje luźnymi sztukami.
+
+#### Ta sama nazwa dla różnych produktów
+
+Niektóre sklepy ucinają nazwy, więc różne produkty wyglądają tak samo. Gdy różnią się EAN-em na fakturze, program rozdziela je w słowniku i dopisuje EAN do nazwy, np. `Pokémon TCG: Mega Evolution - Pitch Bl [196214142886]`. Jeśli EAN na fakturze przeczy słownikowi, nowy zakup trafia do `do_porownania.csv` z uwagą.
+
+#### Ogólne nazwy
+
+Nazwa bez zestawu i bez EAN-u, np. `Item` albo `Pokemon ETB Box`, może za każdym razem oznaczać inny produkt. Program dopisuje do niej numer faktury, np. `Item [29/6/2026]`, i wypisuje pytanie, co to było. Odpowiedź w tym wierszu słownika dotyczy tylko tej jednej faktury.
+
+- Żeby program pytał tak samo o inną nazwę, ustaw jej rodzaj `pytaj`.
+- Żeby zmienić produkt albo pominąć pozycję tylko na jednej fakturze, dodaj wiersz z nazwą i numerem tej faktury w nawiasie kwadratowym.
+
+#### Cały sprzedawca
+
+Wiersz z nazwą `*` dotyczy wszystkich pozycji sprzedawcy, które nie mają własnego wiersza z decyzją. Działa z rodzajem `koszt`, `pomiń`, `pudełka` albo `paczki` (patrz wyżej). Dla sprzedawców, których faktury zgadzają się z `koszty.csv`, program sam podpowiada taki wiersz razem z kategorią, wystarczy zmienić `sprawdź` na `koszt`.
+
+Koszty z jednej faktury i kategorii trafiają jako jeden wiersz do `<rok>/ksef/koszty_do_dopisania.csv`. Dopisz je do `koszty.csv`. Koszty już wpisane są pomijane, także gdy jeden wiersz jest sumą kilku kolejnych faktur tego samego sprzedawcy z ostatnich 90 dni. Podobne, ale z inną kwotą, są tylko wypisywane. Kolumna Sprzedawca trafia do opisu kosztu, więc można ją skrócić.
+
+Ten sam produkt w kilku pozycjach faktury jest łączony w jeden wiersz. Rabat w osobnej pozycji jest rozkładany na produkty z faktury proporcjonalnie do ich wartości, a wysyłka po równo na każdą sztukę. Kilka faktur z jednego dnia pasuje też do jednego wiersza w `zakupy.csv`.
+
+Data zakupu to data dostawy z faktury, a gdy jej brak, data wystawienia. Do ręcznego sprawdzenia są wypisywane korekty, zaliczki, faktury w walutach, daty spoza roku i faktury, w których pozycje nie sumują się do kwoty faktury.
+
+#### Faktury w obcej walucie
+
+Kwoty są przeliczane na złote po kursie z faktury: najpierw z danej pozycji, a gdy go tam nie ma, z całej faktury. Faktura bez kursu trafia do ręcznego sprawdzenia. Cena w `zakupy.csv` liczona po kursie banku może się trochę różnić.
+
+#### Faktury korygujące
+
+Program sam uwzględnia korekty z folderu z fakturami:
+
+- **Produkty:** ilość i cena na pierwotnej fakturze są zmieniane, np. po zwrocie 5 z 10 sztuk zostaje 5. Pozycja zwrócona w całości znika. Jeśli taki zakup nadal jest w `zakupy.csv`, program go wypisze.
+- **Koszty:** korekta jest osobnym kosztem, zwykle ujemnym, z numerem i datą korekty. Kwota jest netto.
+- **Korekty danych**, np. adresu albo daty, bez zmiany kwoty niczego nie zmieniają.
+
+W `do_porownania.csv` przy poprawionych pozycjach jest numer korekty. Do ręcznego sprawdzenia trafiają korekty w obcej walucie bez kursu, do kilku faktur naraz, z pozycjami niezgodnymi z sumą albo bez pobranej pierwotnej faktury, np. z poprzedniego roku.
 
 ## Pliki wejściowe
 
